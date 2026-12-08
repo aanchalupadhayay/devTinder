@@ -1,6 +1,6 @@
 # DevTinder Backend
 
-Backend REST API for **DevTinder**, built with Node.js, Express 5, and MongoDB (Mongoose). It currently supports user registration, cookie-based JWT authentication, and authenticated profile retrieval.
+Backend REST API for **DevTinder**, built with Node.js, Express 5, and MongoDB (Mongoose). It uses modular Express routers for authentication (`authRouter`), user profiles (`profileRouter`), and connection requests (`requestRouter`).
 
 ## Tech Stack
 
@@ -26,9 +26,14 @@ DevTinderBackend/
 │   │   └── auth.js           # JWT cookie verification middleware (userAuth)
 │   ├── models/
 │   │   └── user.js           # Mongoose User schema and model
+│   ├── routes/
+│   │   ├── auth.js           # Auth routes (POST /signup, POST /login)
+│   │   ├── profile.js        # Profile routes (GET /profile)
+│   │   └── requests.js       # Connection request routes (POST /sendingConnectionRequest)
 │   ├── utils/
 │   │   └── validation.js     # Request payload validation (validateSignUpData)
-│   └── app.js                # Express app setup, routes, DB connect & server boot
+│   └── app.js                # Express app setup, router mounting, DB connect & server boot
+├── .gitignore                # Excludes node_modules and .env
 ├── eslint.config.js          # ESLint 10 flat configuration for ESM + Node
 ├── jsconfig.json             # Enables checkJs semantic diagnostics
 └── package.json              # Scripts and dependencies
@@ -49,7 +54,7 @@ PORT=3000
 JWT_TOKEN=your_jwt_secret_key
 ```
 
-> **Note:** Never commit `.env` to version control. Make sure `.env` is added to `.gitignore`.
+> **Note:** Never commit `.env` to version control (`.env` is already excluded in `.gitignore`).
 
 ## Getting Started
 
@@ -117,6 +122,14 @@ Returns the currently authenticated user's document. Protected by `userAuth` mid
 - **Responses:**
   - `200 OK`: JSON representation of the authenticated `User` document
   - `400 Bad Request`: `"Error:<message>"` (e.g., `"token invalid"`, `"user not found"`)
+
+---
+
+### `POST /sendingConnectionRequest`
+Placeholder endpoint for sending connection requests, protected by `userAuth` middleware (defined in [src/routes/requests.js](src/routes/requests.js)).
+
+- **Authentication:** Requires a valid `token` cookie from `POST /login`.
+- **Status:** Route skeleton created; handler logic and response are not implemented yet.
 
 ## Data Model (`User`)
 
