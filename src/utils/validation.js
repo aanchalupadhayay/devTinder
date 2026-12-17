@@ -1,7 +1,8 @@
 import validator from "validator";
 
 export const validateSignUpData = (req) => {
-    const { firstName, lastName, emailId, password } = req.body;
+    const { firstName,
+        lastName, emailId, password } = req.body;
     if (!firstName || !lastName) {
         throw new Error("name is required");
     }
@@ -15,4 +16,22 @@ export const validateSignUpData = (req) => {
         throw new Error("password not strong");
     }
 
+}
+
+export const validateEditProfileData = (req) => {
+    const allowedEditFields = [
+        "firstName",
+        "lastname",
+        "EmailId",
+        "age",
+        "photourl",
+        "gender",
+        "about",
+        "skills"
+    ];
+
+    const isEditAllowed = Object.keys(req.body).every((key) =>
+        allowedEditFields.includes(key));
+
+    return isEditAllowed;
 }

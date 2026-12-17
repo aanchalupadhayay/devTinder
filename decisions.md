@@ -1,6 +1,6 @@
 # Architecture & Design Decisions
 
-This document records the technical decisions, trade-offs, and known caveats observed across the DevTinder Backend codebase.
+This document records the technical decisions, trade-offs, and known caveats observed across the DevTinder Backend codebase, including notes relevant to building the Angular frontend.
 
 ---
 
@@ -21,59 +21,69 @@ This document records the technical decisions, trade-offs, and known caveats obs
 ---
 
 ## 3. Modular Express Routers by Domain
-- **Files:** `src/app.js`, `src/routes/auth.js`, `src/routes/profile.js`, `src/routes/requests.js`
-- **Decision:** Split route handlers out of `src/app.js` into separate `express.Router()` modules (`authRouter`, `profileRouter`, `requestRouter`) and mounted them at `"/"` in `src/app.js`.
-- **Rationale:** Separates authentication, profile management, and connection request concerns as the API grows, keeping `src/app.js` focused on global middleware (`express.json()`, `cookieParser()`), router wiring, and startup.
-- **Trade-off:** Mounting all routers at `"/"` relies on unique route paths across router files (as opposed to prefixing like `/auth`, `/profile`, `/request`).
+- **Files:** `src/app.js`, `src/routes/auth.js`, `src/routes/profile.js`, `src/routes/requests.js`, `src/routes/user.js`
+- **Decision:** Split route handlers into four `express.Router()` modules (`authRouter`, `profileRouter`, `requestRouter`, `userRouter`) and mounted all of them at `"/"` in `src/app.js`.
+- **Rationale:** Separates authentication, profile management, connection-request state transitions, and user connection/inbox queries while keeping `src/app.js` focused on global middleware and server startup.
+- **Trade-off:** Mounting all routers at `"/"` requires globally unique path strings across router files (instead of mounting under prefixes like `/auth` or `/profile`).
 
 ---
 
-## 4. Cookie-Based Stateless JWT Authentication
+## 4. Cookie-Based Stateless JWT Authentication & Logout
 - **Files:** `src/app.js`, `src/routes/auth.js`, `src/middlewares/auth.js`
-- **Decision:** On `POST /login`, a JWT containing `{ _id: user._id }` is signed with `process.env.JWT_TOKEN` (`expiresIn: '1h'`) and stored in a `token` cookie via `res.cookie("token", token)`. Protected routes (`profileRouter`, `requestRouter`) use `userAuth`, which reads `req.cookies.token` (via `cookie-parser`), verifies the JWT, loads the user from MongoDB, and attaches it to `req.user`.
-- **Rationale:** Keeps authentication stateless on the server while allowing browsers and tools like Postman to store and resend credentials automatically via cookies.
-- **Trade-off:** Requires `cookie-parser` middleware (`app.use(cookieParser())`) and depends on a DB lookup per protected request to populate `req.user`.
+- **Decision:**
+  - `POST /login` signs a JWT containing `{ _id: user._id }` with `process.env.JWT_TOKEN` (`expiresIn: '1h'`) and sends it via `res.cookie("token", token)`.
+  - `POST /logout` clears the cookie via `res.cookie('token', null, { expires: new Date(Date.now()) })`.
+  - Protected routes (`profileRouter`, `requestRouter`, `userRouter`) use `userAuth`, which reads `req.cookies.token` (via `cookie-parser`), verifies the JWT, loads the user from MongoDB, and attaches it to `req.user`.
+- **Rationale:** Keeps authentication stateless on the server while letting browsers/Postman store and send credentials automatically via cookies.
+- **Trade-off:** Requires `cookie-parser` (`app.use(cookieParser())`), a DB lookup per protected request, and cross-origin cookie/CORS configuration when called from an Angular frontend.
 
 ---
 
-## 5. Layered Input & Schema Validation
-- **Files:** `src/utils/validation.js`, `src/models/user.js`, `src/routes/auth.js`
-- **Decision:** Request-level signup validation (`validateSignUpData`) runs in `POST /signup` using `validator` (`isEmail`, `isStrongPassword`) before password hashing, complemented by Mongoose schema rules (`required`, `unique`, `minLength`, `maxLength`, `lowercase`, `trim`, `min`).
-- **Rationale:** Rejecting malformed payloads or weak passwords before `bcrypt.hash` avoids wasted CPU work and keeps password-strength checks separate from the hashed `password` field stored in MongoDB.
+## 5. Connection Request State Model & Bidirectional Duplicate Prevention
+- **Files:** `src/models/connectionRequest.js`, `src/routes/requests.js`, `src/routes/user.js`
+- **Decision:**
+  - Modeled connections as a separate `connectionRequest` collection referencing `"User"` via `fromUserId` and `toUserId` (`timestamps: true`).
+  - `POST /request/send/:status/:toUserId` restricts initial actions to `["ignored", "interested"]`, checks target user existence, and queries `$or` in both directions (`from -> to` and `to -> from`) to block duplicate requests.
+  - A Mongoose 9 `pre("save")` hook (promise/async style without `next` callback) rejects self-requests (`fromUserId.equals(toUserId)`).
+  - `POST /request/review/:status/:requestId` restricts review actions to `["accepted", "rejected"]`, requires `toUserId: loggedUser._id` and `status: "interested"`, ensuring only the recipient can respond to a pending interest.
+  - `GET /user/requests/received` and `GET /user/connections` use `.populate(..., USER_SAFE_DATA)` to expose public profile fields without leaking credentials or emails.
 
 ---
 
-## 6. Password Hashing with `bcrypt`
-- **Files:** `src/routes/auth.js`
-- **Decision:** Passwords are hashed using `bcrypt.hash(password, 10)` on signup and verified with `bcrypt.compare(password, user.password)` on login.
-- **Rationale:** Standard salted adaptive hashing protects stored credentials even if the database is exposed.
+## 6. Layered Input & Schema Validation
+- **Files:** `src/utils/validation.js`, `src/models/user.js`, `src/routes/auth.js`, `src/routes/profile.js`
+- **Decision:**
+  - `validateSignUpData` validates required fields, name length, email format, and password strength before `bcrypt.hash(password, 10)` on `POST /signup`.
+  - `validateEditProfileData` defines an allowlist of editable user fields for `PATCH /profile/edit`.
+  - Mongoose schema enforces persistence constraints (`required`, `unique`, `minLength`, `maxLength`, `lowercase`, `trim`, `min`).
 
 ---
 
-## 7. Explicit Field Allowlisting on Signup
-- **Files:** `src/routes/auth.js`
-- **Decision:** `POST /signup` destructures only `{ firstName, lastName, emailId, password }` when constructing `new User(...)`, rather than passing `req.body` directly.
-- **Rationale:** Prevents mass-assignment of unintended or privileged fields from client payloads.
-
----
-
-## 8. Static Checking with `jsconfig.json` + ESLint 10
+## 7. Static Checking with `jsconfig.json` + ESLint 10
 - **Files:** `jsconfig.json`, `eslint.config.js`, `.vscode/extensions.json`, `.vscode/settings.json`, `package.json`
 - **Decision:** Enabled TypeScript semantic checking for JavaScript (`"checkJs": true` with `NodeNext` resolution) alongside ESLint 10 flat config (`@eslint/js` recommended rules + `globals.node`).
-- **Rationale:** Standard `.js` files in VS Code/Antigravity only perform syntax checking by default; `checkJs` and ESLint catch missing imports, undefined identifiers, and unused variables early in the editor and via `npm run lint`.
+- **Rationale:** Standard `.js` files only run syntax checking by default; `checkJs` and ESLint catch missing imports, undefined names, and unused variables early in the editor and via `npm run lint`.
 
 ---
 
-## 9. Observed Caveats & Recommended Follow-ups
+## 8. Observed Caveats & Recommended Follow-ups (Before / During Angular Integration)
 
-The following issues were identified during code analysis and are worth addressing next:
-
-1. **Unfinished route handler (`src/routes/requests.js:6-12`):** `POST /sendingConnectionRequest` has an empty `try` block with no response (`res.send` / `res.json`), so requests will hang until handler logic is implemented.
-2. **Case-sensitive Mongoose validator (`src/models/user.js:32`):** The `gender` field defines `Validate(value)` with a capital `V`. Mongoose expects lowercase `validate`, so gender validation is currently not executed by Mongoose.
-3. **Cookie security flags (`src/routes/auth.js:44`):** `res.cookie("token", token)` sets no options; adding `{ httpOnly: true, expires: ... }` (and `secure: true` in production) protects the token from client-side script access.
-4. **`User.findById` argument (`src/middlewares/auth.js:18`):** `User.findById(decodedToken)` passes the entire decoded JWT payload (`{ _id, iat, exp }`) instead of `decodedToken._id`. Explicitly passing `decodedToken._id` is clearer and avoids relying on Mongoose object coercion.
-5. **Sensitive/debug data exposure (`src/routes/auth.js`, `src/routes/profile.js`, `src/middlewares/auth.js`):**
-   - `GET /profile` (`src/routes/profile.js:10`) sends the full Mongoose `user` document, which includes the hashed `password` field.
-   - `console.log(passwordHash)` (`src/routes/auth.js:15`) and debug `console.log` calls in `login` and `userAuth` should be removed.
-6. **`package.json` `main` field:** `"main"` points to `"index.js"`, whereas the actual application entry point is `"src/app.js"`.
-7. **Middleware dotenv redundancy (`src/middlewares/auth.js:2`):** `import 'dotenv/config'` is already loaded at line 2 of `src/app.js` and does not need to be repeated in `auth.js`.
+1. **Missing CORS setup for Angular (`src/app.js`):** No `cors` middleware is installed/configured yet. When the Angular app (e.g., `http://localhost:4200`) sends requests with `withCredentials: true` for cookie auth, the backend will need `cors({ origin: "http://localhost:4200", credentials: true })`.
+2. **Profile edit validation not invoked (`src/routes/profile.js:19`):** `if (!validateEditProfileData)` checks the function reference (always truthy) instead of calling `if (!validateEditProfileData(req))`, so unallowed fields in `req.body` (such as `password`) are currently not blocked.
+3. **Field casing typos (`src/utils/validation.js:24-27`, `src/routes/user.js:7`):**
+   - `allowedEditFields` lists `"lastname"`, `"EmailId"`, and `"photourl"`, whereas `userSchema` (`src/models/user.js`) uses `"lastName"`, `"emailId"`, and `"photoUrl"`.
+   - `USER_SAFE_DATA` in `src/routes/user.js:7` lists `"photourl"` instead of `"photoUrl"`, so `photoUrl` will be omitted in populated responses.
+4. **Unimplemented password update route (`src/routes/profile.js:35-41`):** `PATCH /profile/password` currently has an empty `try` block and sends no response.
+5. **Inconsistent response formats for Angular `HttpClient`:**
+   - `/signup`, `/login`, `/logout`, and error `catch` blocks send plain text (`res.send("...")`), whereas `/profile/edit`, `/request/*`, and `/user/*` send JSON (`res.json(...)`). Standardizing all responses to JSON (or configuring `responseType: 'text'` selectively in Angular) prevents JSON parse errors on the frontend.
+6. **Case-sensitive Mongoose validator (`src/models/user.js:32`):** `gender` defines `Validate(value)` with a capital `V` instead of Mongoose's lowercase `validate`, so gender validation is currently skipped.
+7. **Cookie security flags (`src/routes/auth.js:44`):** `res.cookie("token", token)` omits `{ httpOnly: true, expires: ... }` (and `secure: true` / `sameSite` in production).
+8. **`User.findById` argument (`src/middlewares/auth.js:18`):** `User.findById(decodedToken)` passes the full decoded object (`{ _id, iat, exp }`) instead of `decodedToken._id`.
+9. **Sensitive/debug exposure (`src/routes/auth.js`, `src/routes/profile.js`, `src/middlewares/auth.js`):**
+   - `GET /profile` (`src/routes/profile.js:11`) and `PATCH /profile/edit` (`src/routes/profile.js:28`) return the full `User` document including the hashed `password`.
+   - Debug `console.log(passwordHash)` (`src/routes/auth.js:15`) and `console.log` statements in `login` and `userAuth` are still present.
+10. **Minor cleanups:**
+    - `src/routes/user.js:3`: `connectionRequestSchema` is imported but unused.
+    - `src/routes/user.js:33-34`: `{ toUserId: loggedInUser }` passes the full `User` document instead of `loggedInUser._id`.
+    - `src/middlewares/auth.js:2`: `import 'dotenv/config'` is redundant since `src/app.js` loads it at startup.
+    - `package.json`: `"main"` points to `"index.js"` instead of `"src/app.js"`.

@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import requestRouter from './routes/requests.js';
 import profileRouter from './routes/profile.js';
 import authRouter from './routes/auth.js';
+import userRouter from './routes/user.js';
 
 
 const app = express();
@@ -14,6 +15,7 @@ app.use(cookieParser());
 app.use("/", authRouter);
 app.use("/", profileRouter);
 app.use("/", requestRouter);
+app.use("/", userRouter);
 
 connectDB()
     .then(() => {
