@@ -1,10 +1,11 @@
 import express from 'express';
 import { userAuth } from '../middlewares/auth.js';
-import ConnectionRequestModel, { connectionRequestSchema } from '../models/connectionRequest.js';
+import ConnectionRequestModel from '../models/connectionRequest.js';
+import { User } from '../models/user.js';
 
 const userRouter = express.Router();
 
-const USER_SAFE_DATA = "firstName lastName photourl age gender about skills";
+const USER_SAFE_DATA = "firstName lastName photoUrl age gender about skills";
 
 userRouter.get("/user/requests/received", userAuth, async (req, res) => {
     try {
@@ -15,8 +16,8 @@ userRouter.get("/user/requests/received", userAuth, async (req, res) => {
         }).populate(
             "fromUserId", USER_SAFE_DATA
         );
-        res.json({
-            message: "data fetched successfully",
+        res.status(200).json({
+            success: true,
             data: connectionRequests
         });
     }
@@ -44,11 +45,55 @@ userRouter.get("/user/connections", userAuth, async (req, res) => {
         }
         );
 
-        res.json({ message: " data fetched successfully", data })
+        res.status(200).json({ success: true, data })
 
     }
     catch (err) {
         res.status(400).send("error:" + err.message);
+    }
+})
+
+userRouter.get("/feed", userAuth, async (req, res) => {
+    try {
+        const loggedInUser = req.user;
+        const page = parseInt(req.query.page) || 1;
+        let limit = parseInt(req.query.limit) || 10;
+        limit = limit > 50 ? 50 : limit;
+        const skip = (page - 1) * limit;
+
+        const connectionRequests = await ConnectionRequestModel.find({
+            $or: [
+                {
+                    fromUserId: loggedInUser._id
+                },
+                {
+                    toUserId: loggedInUser._id
+                }
+            ]
+
+        }).select("fromUserId toUserId");
+
+        const hideUsersFromFeed = new Set();
+        connectionRequests.forEach((req) => {
+            hideUsersFromFeed.add(req.fromUserId.toString());
+            hideUsersFromFeed.add(req.toUserId.toString());
+        });
+
+        const users = await User.find({
+            $and: [
+                { _id: { $nin: Array.from(hideUsersFromFeed) } },
+                { _id: { $ne: loggedInUser._id } }
+            ]
+        }).select(USER_SAFE_DATA)
+            .skip(skip)
+            .limit(limit);
+        res.json({
+            message: "data fetched successfully",
+            data: users
+        });
+    }
+    catch (err) {
+        res.status(400).send("error: " + err.message);
     }
 })
 

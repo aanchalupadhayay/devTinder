@@ -5,8 +5,6 @@ import { User } from '../models/user.js';
 
 export const userAuth = async (req, res, next) => {
     try {
-        console.log("hi");
-        console.log(req.cookies);
         const { token } = req.cookies;
 
         if (!token) {
@@ -15,7 +13,7 @@ export const userAuth = async (req, res, next) => {
 
         const decodedToken = await jwt.verify(token, process.env.JWT_TOKEN);
 
-        const user = await User.findById(decodedToken);
+        const user = await User.findById(decodedToken._id);
         if (!user) {
             throw new Error("user not found");
         }
@@ -23,7 +21,7 @@ export const userAuth = async (req, res, next) => {
         next();
     }
     catch (err) {
-        res.status(400).send("Error:" + err.message);
+        res.status(401).send("Error:" + err.message);
     }
 
 }

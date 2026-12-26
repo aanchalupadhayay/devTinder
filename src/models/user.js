@@ -17,7 +17,7 @@ const userSchema = new mongoose.Schema({
         lowercase: true,
         unique: true,
         trim: true
-        
+
     },
     password: {
         type: String,
@@ -29,12 +29,11 @@ const userSchema = new mongoose.Schema({
     },
     gender: {
         type: String,
-        Validate(value){
-            if(!["male", "female", "others"].includes(value))
-            {
-                throw new Error ("Gender data not valid");
+        validate(value) {
+            if (!["male", "female", "others"].includes(value)) {
+                throw new Error("Gender data not valid");
             }
-            
+
         }
     },
     photoUrl: {

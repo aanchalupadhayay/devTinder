@@ -21,10 +21,10 @@ export const validateSignUpData = (req) => {
 export const validateEditProfileData = (req) => {
     const allowedEditFields = [
         "firstName",
-        "lastname",
-        "EmailId",
+        "lastName",
+        "emailId",
         "age",
-        "photourl",
+        "photoUrl",
         "gender",
         "about",
         "skills"

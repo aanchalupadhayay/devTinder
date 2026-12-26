@@ -10,19 +10,24 @@ authRouter.post("/signup", async (req, res) => {
     try {
 
         validateSignUpData(req);
-        const { firstName, lastName, emailId, password } = req.body
+        const { firstName, lastName, emailId, password, age, gender, photoUrl, about, skills } = req.body
         const passwordHash = await bcrypt.hash(password, 10)
         console.log(passwordHash);
         const user = new User({
             firstName,
             lastName,
             emailId,
-            password: passwordHash
+            password: passwordHash,
+            age,
+            gender: gender || undefined,
+            photoUrl: photoUrl || undefined,
+            about: about || undefined,
+            skills,
         });
         await user.save();
-        res.send("user added successfully");
+        res.status(200).json({ success: true, message: 'User created successfully' });
     } catch (err) {
-        res.status(400).send(err.message);
+        res.status(400).json({ success: false, error: err.message });
     }
 
 });
@@ -30,19 +35,20 @@ authRouter.post("/signup", async (req, res) => {
 authRouter.post("/login", async (req, res) => {
     try {
         console.log("hi login")
-        const { emailId, password } = req.body;
+        const { emailId } = req.body;
 
         const user = await User.findOne({ emailId: emailId });
         if (!user) {
             throw new Error("user not found");
         }
-        const isPasswordValid = await bcrypt.compare(password, user.password);
+        const isPasswordValid = await bcrypt.compare(req.body.password, user.password);
+        const { password, ...userdetails } = user.toObject();
         if (isPasswordValid) {
             const token = await jwt.sign({ _id: user._id }, process.env.JWT_TOKEN, {
                 expiresIn: '1h'
             });
             res.cookie("token", token);
-            res.send("login successful");
+            res.status(200).json({ success: true, message: 'Login successful', data: userdetails });
         }
         else {
             throw new Error("Invalid credentials");
@@ -57,7 +63,7 @@ authRouter.post("/logout", async (req, res) => {
     res.cookie('token', null, {
         expires: new Date(Date.now())
     });
-    res.send("logged out");
+    res.status(200).json({ success: true, message: 'Logout successful' });
 })
 
 export default authRouter;

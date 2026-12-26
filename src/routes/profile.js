@@ -7,10 +7,10 @@ const profileRouter = express.Router();
 
 profileRouter.get("/profile", userAuth, async (req, res) => {
     try {
-        const user = req.user;
-        res.send(user);
+        const { password, ...user } = req.user.toObject();
+        res.status(200).json({ success: true, data: user });
     } catch (err) {
-        res.status(400).send("Error:" + err.message);
+        res.status(500).json({ success: false, message: "Error:" + err.message });
     }
 });
 
